@@ -118,7 +118,7 @@ class ProfileService implements ProfileServiceInterface
         // Sections the owner hid come back as null (counts) or empty (content).
         $count = fn (string $section, callable $count) => $shows($section) ? $count() : null;
         $lists = $shows('lists') ? $this->profiles->lists($user, $publicListsOnly, $hidden) : new Collection;
-        $watchedPage = $shows('history') ? $this->watched($user, $viewer) : null;
+        $watchedPage = $shows('history') ? $this->watchedPage($user, $hidden) : null;
         $reviews = $shows('reviews') ? $this->profiles->recentReviews($user, $approvedOnly, self::RECENT, $hidden, $viewer->id()) : new Collection;
 
         return new ProfileResponse([
@@ -158,6 +158,13 @@ class ProfileService implements ProfileServiceInterface
             throw new ProfileSectionHidden;
         }
         $hidden = $viewer->id() === $user->id ? HiddenMovies::none() : $this->catalog->hiddenMovies();
+
+        return $this->watchedPage($user, $hidden, $cursor);
+    }
+
+    /** The caller has already checked history visibility and chosen the hidden-title scope. */
+    private function watchedPage(User $user, HiddenMovies $hidden, ?Cursor $cursor = null): array
+    {
         $page = $this->profiles->watchedPage($user, $hidden, $cursor);
 
         return ['items' => collect($page->items())->map(fn (Watchlist $item): array => [
