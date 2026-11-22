@@ -1,3 +1,4 @@
+import LoadError from '../../components/LoadingState/LoadError.tsx'
 import { WatchlistSkeleton, HistorySkeleton } from '../../components/LoadingState/ScreenSkeletons.tsx'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -81,7 +82,7 @@ export default function Watchlist() {
   useEntranceAnimation(pageRef)
 
   // Rows of the watchlists table; marking as watched and removing are saved through the API.
-  const { data, setData, reload, loading } = useApi<WatchlistResponse>('/watchlist')
+  const { data, setData, reload, loading, error } = useApi<WatchlistResponse>('/watchlist')
   const items = data?.items ?? []
   const [tab, setTab] = useState<Tab>('watchlist')
   const [sort, setSort] = useState<SortKey>('recent')
@@ -125,11 +126,17 @@ export default function Watchlist() {
     { id: 'history', label: 'History' },
   ]
 
+  if (error && !data && !loading) return <LoadError label="Couldn't load your watchlist. Your saved titles may still be there." onRetry={reload} />
+
   return (
     <div ref={pageRef} className={styles.page}>
       <AppNav />
 
       <main className={styles.main}>
+        {Boolean(error) && data && <div role="alert" className={styles.loadError}>
+          <p>Couldn't refresh your watchlist. Showing your last loaded titles.</p>
+          <PillButton variant="outline" disabled={loading} onClick={reload}>{loading ? 'Retrying…' : 'Try again'}</PillButton>
+        </div>}
         <header className={styles.header} data-enter data-enter-delay="0.1">
           <div className={styles.titleBlock}>
             <SplitHeadline id="watchlist-title" className={styles.title} lines={[{ text: 'My watchlist' }]} />

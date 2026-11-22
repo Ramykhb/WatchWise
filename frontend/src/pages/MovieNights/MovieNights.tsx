@@ -24,7 +24,7 @@ import { useAuth } from '../../contexts/useAuth.ts'
 import { apiErrorMessage } from '../../lib/auth.ts'
 import { tmdbIdOf } from '../../lib/movies.ts'
 import { dateTile, formatWhen, toGuest, toNight, type Guest, type Night } from './nightsData.ts'
-import { answerInvitation, createNight, useNights } from './nightsStore.ts'
+import { answerInvitation, createNight, loadNights, useNights } from './nightsStore.ts'
 import MovieSearch from '../../components/MovieSearch/MovieSearch.tsx'
 import type { Movie } from '../../components/MovieTile/MovieTile.tsx'
 import { Thumb } from '../Lists/ListDialog.tsx'
@@ -132,8 +132,8 @@ export default function MovieNights() {
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
-    { id: 'upcoming', label: 'Upcoming', count: upcoming.length },
-    { id: 'invitations', label: 'Invitations', count: invitations.length },
+    { id: 'upcoming', label: 'Upcoming', count: store.loaded ? upcoming.length : undefined },
+    { id: 'invitations', label: 'Invitations', count: store.loaded ? invitations.length : undefined },
     { id: 'past', label: 'Past' },
   ]
 
@@ -185,14 +185,19 @@ export default function MovieNights() {
         </div>
 
         <div className={styles.body}>
-          <div className={styles.column} aria-busy={!store.loaded} data-enter data-enter-delay="0.2">
+          <div className={styles.column} aria-busy={store.loading} data-enter data-enter-delay="0.2">
             {created && (
               <p className={styles.created} role="status">
                 {created}
               </p>
             )}
 
-            {!store.loaded && <MovieNightsSkeleton />}
+            {store.error && <div role="alert" className={styles.loadError}>
+              <p>{store.error}</p>
+              {store.loaded && <p>Showing your last loaded nights.</p>}
+              <PillButton variant="outline" disabled={store.loading} onClick={() => void loadNights()}>Try again</PillButton>
+            </div>}
+            {!store.loaded && !store.error && <MovieNightsSkeleton />}
             {store.loaded && tab !== 'past' && (invitations.length > 0 || tab === 'invitations') && (
               <section className={styles.invites} aria-labelledby="invites-title">
                 <div className={styles.invitesHead}>
