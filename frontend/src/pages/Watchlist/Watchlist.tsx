@@ -1,3 +1,4 @@
+import LoadError from '../../components/LoadingState/LoadError.tsx'
 import { WatchlistSkeleton, HistorySkeleton } from '../../components/LoadingState/ScreenSkeletons.tsx'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -21,7 +22,7 @@ import { posterAt, useMovies } from '../../lib/movieDetails.ts'
 import { itemKey } from '../../lib/movies.ts'
 import type { Movie } from '../../components/MovieTile/MovieTile.tsx'
 import type { ApiWatchItem } from '../../lib/types.ts'
-import { tasteOf, toHistory, toQueueItem, type HistoryEntry, type QueueItem } from './watchlistData.ts'
+import { compareRuntime, queuedRuntime, tasteOf, toHistory, toQueueItem, type HistoryEntry, type QueueItem } from './watchlistData.ts'
 import styles from './Watchlist.module.css'
 
 type WatchlistResponse = { items: ApiWatchItem[]; ratings: Record<string, number> }
@@ -32,7 +33,7 @@ const SORTS = {
   recent: { label: 'Recently added', compare: (a: QueueItem, b: QueueItem) => b.addedOrder - a.addedOrder },
   title: { label: 'Title A–Z', compare: (a: QueueItem, b: QueueItem) => a.movie.title.localeCompare(b.movie.title) },
   rating: { label: 'Highest rated', compare: (a: QueueItem, b: QueueItem) => Number(b.movie.score) - Number(a.movie.score) },
-  runtime: { label: 'Shortest first', compare: (a: QueueItem, b: QueueItem) => a.runtimeMinutes - b.runtimeMinutes },
+  runtime: { label: 'Shortest films first', compare: compareRuntime },
 }
 type SortKey = keyof typeof SORTS
 
@@ -81,7 +82,7 @@ export default function Watchlist() {
   useEntranceAnimation(pageRef)
 
   // Rows of the watchlists table; marking as watched and removing are saved through the API.
-  const { data, setData, reload, loading } = useApi<WatchlistResponse>('/watchlist')
+  const { data, setData, reload, loading, error } = useApi<WatchlistResponse>('/watchlist')
   const items = data?.items ?? []
   const [tab, setTab] = useState<Tab>('watchlist')
   const [sort, setSort] = useState<SortKey>('recent')
@@ -92,7 +93,8 @@ export default function Watchlist() {
   const queue = items.filter((item) => item.status !== 'watched').map((item) => toQueueItem(item, movieOf))
   const toWatch = queue.length
   const watchedTotal = history.length
-  const queuedHours = Math.round(queue.reduce((sum, item) => sum + item.runtimeMinutes, 0) / 60)
+  const runtime = queuedRuntime(queue)
+  const queuedHours = (runtime.minutes / 60).toFixed(1).replace(/\.0$/, '')
   const taste = tasteOf(history.map((entry) => entry.movie))
   const maxTaste = Math.max(1, ...taste.map((t) => t.percent))
 
@@ -124,11 +126,17 @@ export default function Watchlist() {
     { id: 'history', label: 'History' },
   ]
 
+  if (error && !data && !loading) return <LoadError label="Couldn't load your watchlist. Your saved titles may still be there." onRetry={reload} />
+
   return (
     <div ref={pageRef} className={styles.page}>
       <AppNav />
 
       <main className={styles.main}>
+        {Boolean(error) && data && <div role="alert" className={styles.loadError}>
+          <p>Couldn't refresh your watchlist. Showing your last loaded titles.</p>
+          <PillButton variant="outline" disabled={loading} onClick={reload}>{loading ? 'Retrying…' : 'Try again'}</PillButton>
+        </div>}
         <header className={styles.header} data-enter data-enter-delay="0.1">
           <div className={styles.titleBlock}>
             <SplitHeadline id="watchlist-title" className={styles.title} lines={[{ text: 'My watchlist' }]} />
@@ -143,7 +151,7 @@ export default function Watchlist() {
               </li>
               <li className={styles.statYellow}>
                 <img src={filmIcon} width={14} height={14} alt="" />
-                {queuedHours}h queued
+                {runtime.minutes === 0 && queue.length > 0 ? 'Runtime unavailable' : `${queuedHours}h ${runtime.unknown ? 'known movie runtime' : 'queued'}`}
               </li>
             </ul>
           </div>
@@ -176,6 +184,7 @@ export default function Watchlist() {
             {tab === 'watchlist' && (
               <>
                 {/* TODO: availability filters (in cinemas / streaming / coming soon) once TMDB data is connected. */}
+                {runtime.unknown > 0 && <p className={styles.details}>Runtime totals exclude {runtime.unknown} TV shows or films whose runtime is unavailable. Unknown durations appear last when sorting by runtime.</p>}
                 {shown.length > 0 && <div className={styles.toolbar}>
                   <span />
                   <label className={styles.sort}>

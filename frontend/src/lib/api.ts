@@ -12,13 +12,15 @@ export const api = axios.create({
 })
 
 /**
- * `_retried`: already retried once. `_probe`: the initial session check; it may refresh, but failing never
+ * `_retried`: already retried after a session refresh. `_failureRetries`: transient retries so far. `_probe`: the initial session check; it may refresh, but failing never
  * signs out or redirects. `_noRefresh`: never refresh for this request (the in-lock session re-check).
  */
-type RetryableRequestConfig = InternalAxiosRequestConfig & { _retried?: boolean }
+type RetryableRequestConfig = InternalAxiosRequestConfig & { _retried?: boolean; _failureRetries?: number }
 
 declare module 'axios' {
   interface AxiosRequestConfig {
+    /** Additional attempts for transient GET/HEAD failures (default: 2). */
+    retries?: number
     _probe?: boolean
     _noRefresh?: boolean
   }
@@ -93,9 +95,39 @@ function clearSessionAndRedirect(): Promise<void> {
   return clearingSession
 }
 
+/** Stop waiting immediately when a page cancels its request. */
+function waitForRetry(delay: number, config: RetryableRequestConfig): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const signal = config.signal
+    const cancel = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener?.('abort', cancel)
+      reject(new axios.CanceledError('Request cancelled while waiting to retry'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', cancel)
+      resolve()
+    }, delay)
+    signal?.addEventListener?.('abort', cancel)
+    if (signal?.aborted) cancel()
+  })
+}
+
 api.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config as RetryableRequestConfig | undefined
   const status = error.response?.status
+
+  // Retry reads in the shared client so hooks and direct requests get the same bounded recovery.
+  // Writes must not be replayed: a lost response could still mean the server saved the change.
+  const method = config?.method?.toLowerCase() ?? 'get'
+  const transient = status === undefined || status === 408 || status === 429 || (status >= 500 && status <= 599)
+  const attempt = config?._failureRetries ?? 0
+  if (config && axios.isAxiosError(error) && !axios.isCancel(error) && !config.signal?.aborted
+    && (method === 'get' || method === 'head') && transient && attempt < (config.retries ?? 2)) {
+    config._failureRetries = attempt + 1
+    await waitForRetry(1000 * 2 ** attempt, config)
+    return api(config)
+  }
 
   // Verification failures are authorization decisions; refreshing cannot verify an email. The auth state
   // was stale (e.g. the account changed in another tab), so tell it; the route guard then shows Verify email.
@@ -164,12 +196,12 @@ export function clearApiCache() {
   inFlight.clear()
 }
 
-function fetchShared<T>(path: string): Promise<T> {
+function fetchShared<T>(path: string, retries: number): Promise<T> {
   let request = inFlight.get(path) as Promise<T> | undefined
   if (!request) {
     const started = generation
     const shared: Promise<T> = api
-      .get<T>(path)
+      .get<T>(path, { retries })
       .then((response) => {
         if (started === generation) cache.set(path, response.data)
         return response.data
@@ -193,7 +225,7 @@ type ApiState<T> = { key: string; data: T | undefined; error: unknown }
  * previous data stays on screen meanwhile).
  */
 /** `enabled: false` sends nothing (e.g. a signed-out visitor, whose 401 would end the session). */
-export function useApi<T>(path: string, { enabled = true, retries = 0 }: { enabled?: boolean; retries?: number } = {}) {
+export function useApi<T>(path: string, { enabled = true, retries = 2 }: { enabled?: boolean; retries?: number } = {}) {
   const [version, setVersion] = useState(0)
   const key = `${path}#${version}`
   const [state, setState] = useState<ApiState<T>>(() => ({ key: '', data: cache.get(path) as T | undefined, error: undefined }))
@@ -207,27 +239,15 @@ export function useApi<T>(path: string, { enabled = true, retries = 0 }: { enabl
   useEffect(() => {
     if (!enabled) return
     let active = true
-    let attempt = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const load = () => {
-      fetchShared<T>(path)
-        .then((data) => active && setState({ key, data, error: undefined }))
-        .catch((error: unknown) => {
-          if (!active) return
-          const status = axios.isAxiosError(error) ? error.response?.status : undefined
-          const transient = axios.isAxiosError(error) && !axios.isCancel(error) && (status === undefined || status === 408 || (status >= 500 && status <= 599))
-          if (transient && attempt < retries) {
-            timer = setTimeout(load, 1000 * 2 ** attempt++)
-            return
-          }
-          // A failed refresh must not erase the last successful response.
-          setState((current) => ({ ...current, key, error }))
-        })
-    }
-    load()
+    fetchShared<T>(path, retries)
+      .then((data) => active && setState({ key, data, error: undefined }))
+      .catch((error: unknown) => {
+        if (!active) return
+        // A failed refresh must not erase the last successful response.
+        setState((current) => ({ ...current, key, error }))
+      })
     return () => {
       active = false
-      clearTimeout(timer)
     }
   }, [path, key, enabled, retries])
 

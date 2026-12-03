@@ -73,44 +73,17 @@ test('failed background refresh preserves rooms; manual retry updates them', asy
   assert.deepEqual(query.data.rooms, [{ id: 2 }])
 })
 
-test('temporary initial failures keep loading and automatically recover', async (t) => {
+test('hooks use the shared client retry policy by default and allow an override', async (t) => {
   setup(t)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let calls = 0
-  get = async () => {
-    if (++calls <= 2) throw failure(calls === 1 ? undefined : 503)
-    return { data: { rooms: [{ id: 1 }] } }
-  }
-  render({ retries: 2 })
+  const configs = []
+  get = async (_path, config) => { configs.push(config); return { data: {} } }
+  render()
   await flush()
-  assert.equal(render({ retries: 2 }).loading, true)
-  t.mock.timers.tick(1000)
+  const query = render()
+  query.reload()
+  render({ retries: 0 })
   await flush()
-  assert.equal(render({ retries: 2 }).loading, true)
-  t.mock.timers.tick(2000)
-  await flush()
-  const query = render({ retries: 2 })
-  assert.equal(calls, 3)
-  assert.equal(query.loading, false)
-  assert.deepEqual(query.data.rooms, [{ id: 1 }])
-})
-
-test('exhausted retries report failure rather than successful empty data', async (t) => {
-  setup(t)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let calls = 0
-  get = async () => { calls++; throw failure(500) }
-  render({ retries: 2 })
-  await flush()
-  t.mock.timers.tick(1000)
-  await flush()
-  t.mock.timers.tick(2000)
-  await flush()
-  const query = render({ retries: 2 })
-  assert.equal(calls, 3)
-  assert.equal(query.loading, false)
-  assert.equal(query.data, undefined)
-  assert.equal(query.error.response.status, 500)
+  assert.deepEqual(configs, [{ retries: 2 }, { retries: 0 }])
 })
 
 test('authorization errors are not retried', async (t) => {
@@ -123,19 +96,6 @@ test('authorization errors are not retried', async (t) => {
   assert.equal(calls, 1)
   assert.equal(query.loading, false)
   assert.equal(query.error.response.status, 403)
-})
-
-test('unmount cancels a pending retry', async (t) => {
-  setup(t)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let calls = 0
-  get = async () => { calls++; throw failure(503) }
-  render({ retries: 2 })
-  await flush()
-  slots.forEach((slot) => slot.cleanup?.())
-  t.mock.timers.tick(10_000)
-  await flush()
-  assert.equal(calls, 1)
 })
 
 test('account-link pages count as guest routes, lookalikes do not', () => {

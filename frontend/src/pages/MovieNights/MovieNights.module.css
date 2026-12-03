@@ -820,3 +820,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.loadError { padding: 24px; margin-bottom: 24px; border: 1px solid currentColor; border-radius: 16px; }
+.loadError p { margin: 0 0 16px; }

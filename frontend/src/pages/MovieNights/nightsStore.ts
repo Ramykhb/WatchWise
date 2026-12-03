@@ -5,9 +5,9 @@ import type { ApiNight } from '../../lib/types.ts'
 // Movie nights of the signed-in user (GET /api/movie-nights): ones they host or were invited to.
 // Shared by the planner so creating a night or answering an invite shows at once.
 
-type State = { upcoming: ApiNight[]; invitations: ApiNight[]; past: ApiNight[]; declined: string[]; loaded: boolean }
+type State = { upcoming: ApiNight[]; invitations: ApiNight[]; past: ApiNight[]; declined: string[]; loaded: boolean; loading: boolean; error: string | null }
 
-let state: State = { upcoming: [], invitations: [], past: [], declined: [], loaded: false }
+let state: State = { upcoming: [], invitations: [], past: [], declined: [], loaded: false, loading: false, error: null }
 const listeners = new Set<() => void>()
 
 function emit(next: State) {
@@ -25,22 +25,34 @@ const getState = () => state
 // Bumped on every account change, so a response for the previous account is ignored.
 let generation = 0
 
-export async function loadNights() {
+let inFlight: Promise<void> | null = null
+
+export function loadNights(): Promise<void> {
+  if (inFlight) return inFlight
   const started = generation
-  const response = await api.get<Pick<State, 'upcoming' | 'invitations' | 'past'>>('/movie-nights')
-  if (started === generation) emit({ ...state, ...response.data, loaded: true })
+  emit({ ...state, loading: true, error: null })
+  const request = api.get<Pick<State, 'upcoming' | 'invitations' | 'past'>>('/movie-nights')
+    .then((response) => {
+      if (started === generation) emit({ ...state, ...response.data, loaded: true, loading: false, error: null })
+    })
+    .catch(() => {
+      if (started === generation) emit({ ...state, loading: false, error: "Couldn't load your movie nights. Please try again." })
+    })
+    .finally(() => { if (inFlight === request) inFlight = null })
+  inFlight = request
+  return request
 }
 
 /** Drops the nights when the signed-in account changes (see AuthContext). */
 export function clearNights() {
   generation++
-  emit({ upcoming: [], invitations: [], past: [], declined: [], loaded: false })
+  inFlight = null
+  emit({ upcoming: [], invitations: [], past: [], declined: [], loaded: false, loading: false, error: null })
 }
 
 export function useNights() {
   useEffect(() => {
-    const started = generation
-    loadNights().catch(() => started === generation && emit({ ...state, loaded: true }))
+    void loadNights()
   }, [])
   return useSyncExternalStore(subscribe, getState)
 }
