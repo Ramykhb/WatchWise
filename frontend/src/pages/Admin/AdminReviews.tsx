@@ -111,11 +111,8 @@ export default function AdminReviews() {
     }
   }
 
-  const hasFilters = query.trim() !== '' || sentiment !== 'all' || reason !== 'all'
-  const counts: Partial<Record<AdminReviewStatus, number>> = {
-    ...(summary ? { flagged: summary.flagged, removed: summary.removed } : {}),
-    ...(stats ? { pending: stats.reviews_pending } : {}),
-  }
+  const hasFilters = query.trim() !== '' || sentiment !== 'all' || reason !== 'all' || authorId !== '' || filmId !== '' || mediaType !== ''
+  const counts = summary
 
   return (
     <div className={styles.page}>
@@ -190,7 +187,7 @@ export default function AdminReviews() {
           >
             <span>
               {t.label}
-              {counts[t.id] !== undefined && <span className={styles.tabCount}>{fmt(counts[t.id]!)}</span>}
+              {counts?.[t.id] !== undefined && <span className={styles.tabCount}>{fmt(counts[t.id])}</span>}
             </span>
             <span className={styles.indicator} aria-hidden="true" />
           </button>
@@ -343,11 +340,11 @@ export default function AdminReviews() {
               <dl className={styles.weekRows}>
                 <div>
                   <dt>Awaiting moderation</dt>
-                  <dd>{fmt(stats.reviews_pending)}</dd>
+                  <dd>{fmt(summary?.pending ?? stats.reviews_pending)}</dd>
                 </div>
                 <div>
                   <dt>All reviews</dt>
-                  <dd>{fmt(stats.reviews_total)}</dd>
+                  <dd>{fmt(summary ? summary.pending + summary.approved + summary.flagged : stats.reviews_total)}</dd>
                 </div>
                 <div>
                   <dt>New, last 7 days</dt>

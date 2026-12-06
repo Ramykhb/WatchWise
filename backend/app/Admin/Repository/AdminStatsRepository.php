@@ -8,6 +8,7 @@ use App\Models\MovieList;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Watchlist;
+use App\Report\Support\ReportStatus;
 use App\Support\MediaType;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,7 +28,11 @@ class AdminStatsRepository implements AdminStatsRepositoryInterface
 
     public function reviewsPending(): int
     {
-        return $this->withText()->where('is_approved', false)->count();
+        return $this->withText()
+            ->whereNull('removed_at')
+            ->where('is_approved', false)
+            ->whereDoesntHave('reports', fn (Builder $reports) => $reports->where('status', ReportStatus::Open))
+            ->count();
     }
 
     public function reviewsCreatedSince(CarbonInterface $since): int

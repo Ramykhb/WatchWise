@@ -8,6 +8,7 @@ use App\Models\DiscussionRoom;
 use App\Models\LocalMovie;
 use App\Models\Message;
 use App\Models\MovieList;
+use App\Models\Report;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Watchlist;
@@ -41,6 +42,30 @@ class AdminStatsTest extends AdminTestCase
             ->assertJsonPath('reviews_total', 2)
             ->assertJsonPath('reviews_pending', 1)
             ->assertJsonPath('new_reviews.last_7_days', 2);
+    }
+
+    public function test_pending_count_excludes_flagged_removed_and_rating_only_reviews(): void
+    {
+        $pending = $this->review();
+        Report::factory()->resolved()->forReview($pending)->create();
+        $flagged = $this->review();
+        Report::factory()->forReview($flagged)->create();
+        $this->review(['content' => null, 'removed_at' => now()]);
+        $this->review(['content' => null]);
+        $this->review(['is_approved' => true]);
+
+        $this->as($this->admin())->getJson('/api/admin/stats')
+            ->assertOk()
+            ->assertJsonPath('reviews_pending', 1)
+            ->assertJsonPath('flagged_reviews', 1);
+        $this->getJson('/api/admin/reviews?status=pending')
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('summary.pending', 1);
+
+        $this->review();
+        $this->getJson('/api/admin/reviews?status=pending')
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('summary.pending', 2);
     }
 
     public function test_most_watched_counts_watched_entries_and_skips_hidden_films(): void
