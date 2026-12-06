@@ -21,9 +21,9 @@ interface ReviewRepositoryInterface
     public function paginateForModeration(ModerationQueueQuery $query): LengthAwarePaginator;
 
     /**
-     * Site-wide moderation numbers: flagged and removed reviews, and the sentiment of the reviews with text that still stand.
+     * Site-wide moderation numbers: counts for every review status, and the sentiment of the reviews with text that still stand.
      *
-     * @return array{flagged: int, removed: int, sentiment: array{positive: int, neutral: int, negative: int}}
+     * @return array{pending: int, approved: int, flagged: int, removed: int, sentiment: array{positive: int, neutral: int, negative: int}}
      */
     public function moderationTotals(): array;
 

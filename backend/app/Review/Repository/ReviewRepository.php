@@ -20,12 +20,7 @@ class ReviewRepository implements ReviewRepositoryInterface
     {
         $reviews = Review::query()->with(['user', 'reports']);
 
-        match ($query->status) {
-            'removed' => $reviews->whereNotNull('removed_at'),
-            'flagged' => $this->flagged($reviews),
-            'approved' => $this->standing($reviews)->where('is_approved', true)->whereDoesntHave('reports', $this->open(...)),
-            default => $this->standing($reviews)->where('is_approved', false)->whereDoesntHave('reports', $this->open(...)),
-        };
+        $this->withModerationStatus($reviews, $query->status);
 
         return $reviews
             ->when($query->userId !== null, fn (Builder $builder) => $builder->where('user_id', $query->userId))
@@ -65,8 +60,10 @@ class ReviewRepository implements ReviewRepositoryInterface
             ->pluck('total', 'sentiment');
 
         return [
-            'flagged' => $this->flagged(Review::query())->count(),
-            'removed' => Review::query()->whereNotNull('removed_at')->count(),
+            'pending' => $this->withModerationStatus(Review::query(), 'pending')->count(),
+            'approved' => $this->withModerationStatus(Review::query(), 'approved')->count(),
+            'flagged' => $this->withModerationStatus(Review::query(), 'flagged')->count(),
+            'removed' => $this->withModerationStatus(Review::query(), 'removed')->count(),
             'sentiment' => [
                 'positive' => (int) ($sentiment['positive'] ?? 0),
                 'neutral' => (int) ($sentiment['neutral'] ?? 0),
@@ -156,6 +153,20 @@ class ReviewRepository implements ReviewRepositoryInterface
             ->first();
 
         return ['reviews_with_text' => (int) $counts->with_text, 'ratings' => (int) $counts->rated];
+    }
+
+    /**
+     * @param  Builder<Review>  $query
+     * @return Builder<Review>
+     */
+    private function withModerationStatus(Builder $query, string $status): Builder
+    {
+        return match ($status) {
+            'removed' => $query->whereNotNull('removed_at'),
+            'flagged' => $this->flagged($query),
+            'approved' => $this->standing($query)->where('is_approved', true)->whereDoesntHave('reports', $this->open(...)),
+            default => $this->standing($query)->where('is_approved', false)->whereDoesntHave('reports', $this->open(...)),
+        };
     }
 
     /**

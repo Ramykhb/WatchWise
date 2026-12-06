@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Report;
 use App\Models\Review;
 
 class AdminReviewsTest extends AdminTestCase
@@ -28,6 +29,45 @@ class AdminReviewsTest extends AdminTestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.id', $approved->id);
+    }
+
+    public function test_status_counts_match_the_queues_and_stay_live_after_changes(): void
+    {
+        $pending = $this->review();
+        $approved = $this->review(['is_approved' => true]);
+        $flagged = $this->review();
+        Report::factory()->forReview($flagged)->count(2)->create();
+        Report::factory()->resolved()->forReview($pending)->create();
+        $this->review(['content' => null, 'removed_at' => now()]);
+        $this->review(['content' => null]);
+        $this->review(['content' => '', 'is_approved' => true]);
+
+        $this->as($this->admin());
+        foreach (['pending', 'approved', 'flagged', 'removed'] as $status) {
+            $this->getJson('/api/admin/reviews?status='.$status.'&per_page=1')
+                ->assertOk()
+                ->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('summary.pending', 1)
+                ->assertJsonPath('summary.approved', 1)
+                ->assertJsonPath('summary.flagged', 1)
+                ->assertJsonPath('summary.removed', 1);
+        }
+
+        $this->getJson('/api/admin/reviews?status=pending&q=no-match')
+            ->assertJsonPath('meta.total', 0)
+            ->assertJsonPath('summary.pending', 1);
+
+        $this->patchJson("/api/admin/reviews/{$pending->id}", ['status' => 'approved'])->assertOk();
+        $this->getJson('/api/admin/reviews?status=approved&per_page=1')
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('summary.pending', 0)
+            ->assertJsonPath('summary.approved', 2);
+
+        $this->patchJson("/api/admin/reviews/{$approved->id}", ['status' => 'rejected'])->assertOk();
+        $this->getJson('/api/admin/reviews?status=removed')
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('summary.approved', 1)
+            ->assertJsonPath('summary.removed', 2);
     }
 
     public function test_the_status_filter_is_validated(): void

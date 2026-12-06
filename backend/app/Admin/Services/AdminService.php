@@ -549,9 +549,9 @@ class AdminService implements AdminServiceInterface
     }
 
     /**
-     * Whole-site moderation numbers: flagged and removed counts and the sentiment split of the reviews that stand.
+     * Whole-site moderation numbers: review status counts and the sentiment split of the reviews that stand.
      *
-     * @return array{flagged: int, removed: int, sentiment_total: int, sentiment: array<string, array{count: int, percent: float}>}
+     * @return array{pending: int, approved: int, flagged: int, removed: int, sentiment_total: int, sentiment: array<string, array{count: int, percent: float}>}
      */
     private function reviewSummary(): array
     {
@@ -559,6 +559,8 @@ class AdminService implements AdminServiceInterface
         $whole = array_sum($totals['sentiment']);
 
         return [
+            'pending' => $totals['pending'],
+            'approved' => $totals['approved'],
             'flagged' => $totals['flagged'],
             'removed' => $totals['removed'],
             'sentiment_total' => $whole,

@@ -135,6 +135,8 @@ export type AdminReview = {
   created_at: string | null
 }
 export type AdminReviewSummary = {
+  pending: number
+  approved: number
   flagged: number
   removed: number
   sentiment_total: number
